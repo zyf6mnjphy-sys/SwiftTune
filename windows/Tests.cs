@@ -64,7 +64,24 @@ namespace SwiftTune
                 string folder = Path.Combine(root, "音乐"), sync = Path.Combine(root, "copy");
                 Directory.CreateDirectory(folder); Directory.CreateDirectory(sync);
                 string wav = Path.Combine(folder, "Artist - Song.wav");
-                Wave(wav); Decode(wav);
+                Wave(wav);
+                // Hosted runners have no playback endpoint. Validate the entire PCM fixture there.
+                // Desktop builds and downloaded release tests also exercise MediaPlayer playback.
+                if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+                {
+                    using (var input = new BinaryReader(File.OpenRead(wav)))
+                    {
+                        Check(input.ReadInt32() == 0x46464952 && input.ReadInt32() == 44136, "RIFF length");
+                        Check(input.ReadInt32() == 0x45564157 && input.ReadInt32() == 0x20746d66, "WAVE format");
+                        Check(input.ReadInt32() == 16 && input.ReadInt16() == 1 && input.ReadInt16() == 1, "mono PCM");
+                        Check(input.ReadInt32() == 22050 && input.ReadInt32() == 44100, "sample rate");
+                        Check(input.ReadInt16() == 2 && input.ReadInt16() == 16, "sample width");
+                        Check(input.ReadInt32() == 0x61746164 && input.ReadInt32() == 44100, "payload length");
+                        for (int i=0; i<22050; i++) Check(input.ReadInt16() == 0, "silent frame");
+                        Check(input.BaseStream.Position == input.BaseStream.Length, "end of wave");
+                    }
+                }
+                else Decode(wav);
                 if (File.Exists(AudioImport.Local("yt-dlp.exe"))) AudioImport.CheckDownloader(root);
                 if (File.Exists(AudioImport.Local("ffmpeg.exe")))
                 {
